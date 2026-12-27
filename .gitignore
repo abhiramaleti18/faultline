@@ -1,0 +1,37 @@
+
+# Backend build artifacts
+**/target/
+*.class
+
+# Frontend dependencies and build artifacts
+**/node_modules/
+**/dist/
+**/dist-ssr/
+
+# Database backups
+**/backups/
+*.dump
+*.backup
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/application-local.properties
+**/application-local.yml
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+
+# Logs
+*.log
+logs/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Test coverage
+**/coverage/
