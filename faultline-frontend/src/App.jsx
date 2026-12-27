@@ -1,7 +1,13 @@
 import "./App.css";
 import { useState, useEffect, useCallback } from "react";
 import { getTopQueries } from "./services/queries";
-
+import {
+  BenchmarkPanel,
+  DatabasesPage,
+  AlertsPage,
+  ExperimentsPage,
+  RecoveryPage
+} from "./pages/RemainingPages";
 import {
   Activity,
   Database,
@@ -341,6 +347,7 @@ function App() {
           </section>
 
           {/* Metric cards */}
+          <BenchmarkPanel />
           <section className="section-heading">
             <div>
               <h2>Performance overview</h2>
@@ -759,14 +766,10 @@ function App() {
 
             </>
           )}
-
-          {!["Overview", "Performance"].includes(activePage) && (
-            <section className="content-card">
-              <h2>{activePage}</h2>
-              <p>This page is not connected yet.</p>
-            </section>
-          )}
-
+          {activePage === "Databases" && <DatabasesPage />}
+          {activePage === "Alerts" && <AlertsPage />}
+          {activePage === "Experiments" && <ExperimentsPage />}
+          {activePage === "Recovery" && <RecoveryPage />}
           {/* Footer */}
           <footer>
             <span>FAULTLINE DATABASE INTELLIGENCE</span>
