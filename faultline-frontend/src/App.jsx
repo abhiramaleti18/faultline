@@ -1,3 +1,4 @@
+import "./App.css";
 import { useState, useEffect, useCallback } from "react";
 import { getTopQueries } from "./services/queries";
 
@@ -28,7 +29,6 @@ import {
 } from "recharts";
 
 import { getMetricHistory } from "./services/metrics";
-import "./App.css";
 
 const navigation = [
   { name: "Overview", icon: Gauge },
@@ -292,7 +292,7 @@ function App() {
           <section className="welcome-section">
             <div>
               <p className="eyebrow">
-                DATABASE MONITORING / OVERVIEW
+                DATABASE MONITORING / {activePage.toUpperCase()}
               </p>
 
               <h1>{activePage}</h1>
@@ -309,6 +309,8 @@ function App() {
             </div>
           </section>
 
+          {activePage === "Overview" && (
+            <>
           {/* System status */}
           <section className="system-banner">
             <div className="banner-icon">
@@ -663,6 +665,11 @@ function App() {
 
           </section>
 
+            </>
+          )}
+
+          {activePage === "Performance" && (
+            <>
           {/* Top expensive queries */}
           <section className="section-heading">
             <div>
@@ -749,6 +756,16 @@ function App() {
               </>
             )}
           </section>
+
+            </>
+          )}
+
+          {!["Overview", "Performance"].includes(activePage) && (
+            <section className="content-card">
+              <h2>{activePage}</h2>
+              <p>This page is not connected yet.</p>
+            </section>
+          )}
 
           {/* Footer */}
           <footer>
