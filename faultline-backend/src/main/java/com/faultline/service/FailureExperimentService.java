@@ -17,6 +17,7 @@ import java.util.Map;
 @Service
 public class FailureExperimentService {
 
+    private final WorkloadGate gate;
     private final ExperimentRepository experimentRepository;
     private final DatabaseRepository databaseRepository;
     private final Map<ExperimentType, ExperimentRunner> runners;
@@ -24,8 +25,10 @@ public class FailureExperimentService {
     public FailureExperimentService(
             ExperimentRepository experimentRepository,
             DatabaseRepository databaseRepository,
+            WorkloadGate gate,
             List<ExperimentRunner> runnerList
     ) {
+        this.gate = gate;
         this.experimentRepository = experimentRepository;
         this.databaseRepository = databaseRepository;
 
@@ -68,6 +71,15 @@ public class FailureExperimentService {
             );
         }
 
+        gate.acquire();
+        try {
+            return executeAndRecord(request, runner);
+        } finally {
+            gate.release();
+        }
+    }
+
+    private FailureExperiment executeAndRecord(ExperimentRequest request, ExperimentRunner runner) {
         FailureExperiment experiment = new FailureExperiment();
 
         experiment.setDatabaseId(request.databaseId());
@@ -78,6 +90,7 @@ public class FailureExperimentService {
 
         experiment = experimentRepository.saveAndFlush(experiment);
 
+        long started = System.nanoTime();
         try {
             ExperimentResult result = runner.execute(request);
 
@@ -85,13 +98,15 @@ public class FailureExperimentService {
             experiment.setDescription(result.description());
             experiment.setErrorMessage(result.errorMessage());
             experiment.setDurationMs(result.durationMs());
-            experiment.setStatus("COMPLETED");
+            experiment.setStatus(result.success() ? "COMPLETED" : "FAILED");
 
         } catch (Exception exception) {
 
             experiment.setSuccess(false);
             experiment.setStatus("FAILED");
-            experiment.setErrorMessage(exception.getMessage());
+            experiment.setDescription("Experiment execution failed");
+            experiment.setDurationMs((System.nanoTime() - started) / 1_000_000);
+            experiment.setErrorMessage(exception.getClass().getSimpleName());
         }
 
         experiment.setCompletedAt(LocalDateTime.now());

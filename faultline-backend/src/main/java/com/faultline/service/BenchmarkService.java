@@ -13,12 +13,14 @@ import java.util.List;
 @Service
 public class BenchmarkService {
 
+    private final WorkloadGate gate;
     private final WorkloadGenerator workloadGenerator;
     private final DatabaseRepository databaseRepository;
 
     public BenchmarkService(
             WorkloadGenerator workloadGenerator,
-            DatabaseRepository databaseRepository) {
+            DatabaseRepository databaseRepository, WorkloadGate gate) {
+        this.gate = gate;
         this.workloadGenerator = workloadGenerator;
         this.databaseRepository = databaseRepository;
     }
@@ -65,50 +67,26 @@ public class BenchmarkService {
             );
         }
 
-        WorkloadGenerator.BenchmarkMeasurements measurements =
-                workloadGenerator.run(
-                        request.databaseId(),
-                        workers,
-                        warmup,
-                        duration
-                );
-
-        List<Long> latencies =
-                new ArrayList<>(measurements.latenciesNanos());
-
-        Collections.sort(latencies);
-
-        long totalRequests =
-                measurements.successfulRequests()
-                + measurements.failedRequests();
-
-        double averageLatency = latencies.isEmpty()
-                ? 0.0
-                : latencies.stream()
-                    .mapToLong(Long::longValue)
-                    .average()
-                    .orElse(0.0) / 1_000_000.0;
-
-        double p50 = percentile(latencies, 0.50);
-        double p95 = percentile(latencies, 0.95);
-        double p99 = percentile(latencies, 0.99);
-
-        double throughput =
-                (double) measurements.successfulRequests() / duration;
-
-        return new BenchmarkResult(
-                totalRequests,
-                measurements.successfulRequests(),
-                measurements.failedRequests(),
-                averageLatency,
-                p50,
-                p95,
-                p99,
-                throughput,
-                workers,
-                warmup,
-                duration
-        );
+        gate.acquire();
+        try {
+            TimedWorkload.Result measurements = workloadGenerator.run(
+                    request.databaseId(), workers, warmup, duration);
+            List<Long> latencies = new ArrayList<>(measurements.sample);
+            Collections.sort(latencies);
+            return new BenchmarkResult(
+                    measurements.successes + measurements.failures,
+                    measurements.successes,
+                    measurements.failures,
+                    measurements.averageMs(),
+                    percentile(latencies, 0.50),
+                    percentile(latencies, 0.95),
+                    percentile(latencies, 0.99),
+                    measurements.throughput(),
+                    workers, warmup, duration
+            );
+        } finally {
+            gate.release();
+        }
     }
 
     private double percentile(List<Long> sortedLatencies, double p) {
