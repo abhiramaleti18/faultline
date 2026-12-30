@@ -53,6 +53,9 @@ public class DatabaseMetric {
     @Column(name = "cache_hit_ratio")
     private BigDecimal cacheHitRatio;
 
+    @Column(name = "metric_scope_version", nullable = false)
+    private Integer metricScopeVersion = 1;
+
     public DatabaseMetric() {
     }
 
@@ -157,5 +160,13 @@ public class DatabaseMetric {
 
     public void setCacheHitRatio(BigDecimal value) {
         this.cacheHitRatio = value;
+    }
+
+    public Integer getMetricScopeVersion() {
+        return metricScopeVersion;
+    }
+
+    public void setMetricScopeVersion(Integer metricScopeVersion) {
+        this.metricScopeVersion = metricScopeVersion;
     }
 }

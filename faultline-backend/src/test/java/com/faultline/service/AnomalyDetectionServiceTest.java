@@ -46,13 +46,13 @@ class AnomalyDetectionServiceTest {
     private List<DatabaseMetric> createMetrics(double currentUsage) {
         return List.of(
                 metric(currentUsage),
-                metric(11),
-                metric(11),
-                metric(11),
-                metric(11),
-                metric(11)
+                metric(currentUsage),
+                metric(currentUsage),
+                metric(currentUsage),
+                metric(currentUsage),
+                metric(currentUsage)
         );
-    }
+        }
 
     private void mockMetrics(double usage) {
         when(metricsRepository
@@ -308,11 +308,65 @@ class AnomalyDetectionServiceTest {
 
         verify(alertRepository).save(existingStatisticalAlert);
     }
-
     @Test
-    void shouldSkipStatisticalDetectionWhenHistoricalVarianceIsZero() {
+        void shouldDetectAnomalyWhenHistoricalVarianceIsZero() {
 
-        mockMetrics(97);
+        when(metricsRepository
+                .findTop100ByMonitoredDatabase_IdOrderByRecordedAtDesc(3L))
+                .thenReturn(List.of(
+                        metric(25),
+                        metric(11),
+                        metric(11),
+                        metric(11),
+                        metric(11),
+                        metric(11)
+                ));
+
+        anomalyDetectionService.analyzeDatabase(3L);
+
+        ArgumentCaptor<Alert> captor =
+                ArgumentCaptor.forClass(Alert.class);
+
+        verify(alertRepository).save(captor.capture());
+
+        Alert alert = captor.getValue();
+
+        assertEquals("STATISTICAL_ANOMALY", alert.getAlertType());
+        assertEquals("CRITICAL", alert.getSeverity());
+        assertEquals("ACTIVE", alert.getStatus());
+
+        assertEquals(
+                7.0,
+                alert.getObservedValue().doubleValue(),
+                0.001
+        );
+    }
+    @Test
+        void shouldIgnoreMinorFluctuationsInFlatBaseline() {
+
+        when(metricsRepository
+                .findTop100ByMonitoredDatabase_IdOrderByRecordedAtDesc(3L))
+                .thenReturn(List.of(
+                        metric(12),
+                        metric(11),
+                        metric(11),
+                        metric(11),
+                        metric(11),
+                        metric(11)
+                ));
+
+        anomalyDetectionService.analyzeDatabase(3L);
+
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+    @Test
+        void shouldResolveStatisticalAlertWithFlatBaseline() {
+
+        mockMetrics(11);
+
+        Alert existingAlert = new Alert();
+
+        existingAlert.setStatus("ACTIVE");
 
         when(alertRepository
                 .findByDatabaseIdAndMetricNameAndAlertTypeAndStatus(
@@ -323,13 +377,43 @@ class AnomalyDetectionServiceTest {
                 ))
                 .thenReturn(Optional.empty());
 
+        when(alertRepository
+                .findByDatabaseIdAndMetricNameAndAlertTypeAndStatus(
+                        3L,
+                        "connection_usage_percent_z_score",
+                        "STATISTICAL_ANOMALY",
+                        "ACTIVE"
+                ))
+                .thenReturn(Optional.of(existingAlert));
+
         anomalyDetectionService.analyzeDatabase(3L);
 
-        verify(alertRepository, never()).findByDatabaseIdAndMetricNameAndAlertTypeAndStatus(
-                3L,
-                "connection_usage_percent_z_score",
-                "STATISTICAL_ANOMALY",
-                "ACTIVE"
-        );
+        assertEquals("RESOLVED", existingAlert.getStatus());
+        assertNotNull(existingAlert.getResolvedAt());
+
+        verify(alertRepository).save(existingAlert);
+        }
+    @Test
+        void shouldSkipStatisticalDetectionWithInsufficientHistory() {
+
+        when(metricsRepository
+                .findTop100ByMonitoredDatabase_IdOrderByRecordedAtDesc(3L))
+                .thenReturn(List.of(
+                        metric(65),
+                        metric(11),
+                        metric(11)
+                ));
+
+        anomalyDetectionService.analyzeDatabase(3L);
+
+        verify(alertRepository, never())
+                .findByDatabaseIdAndMetricNameAndAlertTypeAndStatus(
+                        3L,
+                        "connection_usage_percent_z_score",
+                        "STATISTICAL_ANOMALY",
+                        "ACTIVE"
+                );
+
+        verify(alertRepository, never()).save(any(Alert.class));
     }
 }

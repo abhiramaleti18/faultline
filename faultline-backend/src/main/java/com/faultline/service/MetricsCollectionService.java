@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 
 @Service
 public class MetricsCollectionService {
@@ -30,21 +29,22 @@ public class MetricsCollectionService {
     }
 
     @Transactional
-    public void collectAndStore() {
+    public long collectAndStore() {
 
         DatabaseHealthResponse health =
                 monitoringService.getDatabaseHealth();
 
         MonitoredDatabase database =
-                databaseRepository.findByDatabaseName("faultline_db")
+                databaseRepository.findByDatabaseName(health.databaseName())
                         .orElseThrow(() ->
                                 new IllegalStateException(
-                                        "faultline_db is not registered"
+                                        health.databaseName() + " is not registered"
                                 )
                         );
 
         DatabaseMetric metric = new DatabaseMetric();
 
+        metric.setMetricScopeVersion(2);
         metric.setMonitoredDatabase(database);
         metric.setTotalConnections(health.totalConnections());
         metric.setActiveConnections(health.activeConnections());
@@ -72,7 +72,7 @@ public class MetricsCollectionService {
                 BigDecimal.valueOf(health.cacheHitRatio())
         );
 
-        metric.setRecordedAt(LocalDateTime.now());
+        metric.setRecordedAt(health.collectedAt());
 
         metricsRepository.save(metric);
 
@@ -80,5 +80,6 @@ public class MetricsCollectionService {
                 "Faultline: Monitoring snapshot stored at "
                         + metric.getRecordedAt()
         );
+        return database.getId();
     }
 }
