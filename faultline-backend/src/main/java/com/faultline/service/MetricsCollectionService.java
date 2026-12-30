@@ -8,6 +8,8 @@ import com.faultline.repository.DatabaseRepository;
 import com.faultline.repository.MetricsRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 
@@ -18,6 +20,8 @@ public class MetricsCollectionService {
     private final DatabaseRepository databaseRepository;
     private final MetricsRepository metricsRepository;
 
+    private static final Logger log =
+        LoggerFactory.getLogger(MetricsCollectionService.class);
     public MetricsCollectionService(
             MonitoringService monitoringService,
             DatabaseRepository databaseRepository,
@@ -75,10 +79,11 @@ public class MetricsCollectionService {
         metric.setRecordedAt(health.collectedAt());
 
         metricsRepository.save(metric);
-
-        System.out.println(
-                "Faultline: Monitoring snapshot stored at "
-                        + metric.getRecordedAt()
+        log.debug(
+                "Monitoring snapshot stored: database={}, usage={}%, recordedAt={}",
+                health.databaseName(),
+                health.connectionUsagePercent(),
+                metric.getRecordedAt()
         );
         return database.getId();
     }

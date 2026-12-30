@@ -2,9 +2,11 @@ package com.faultline.service;
 
 import com.faultline.entity.MonitoredDatabase;
 import com.faultline.repository.DatabaseRepository;
+import com.faultline.exception.ResourceNotFoundException;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+
 
 @Service
 public class DatabaseTargetValidator {
@@ -31,9 +33,9 @@ public class DatabaseTargetValidator {
         MonitoredDatabase database =
                 databaseRepository.findById(databaseId)
                         .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "Database not found: " + databaseId
-                                )
+                                new ResourceNotFoundException(
+                                    "Database not found: " + databaseId
+                            )
                         );
 
         String connectedDatabase = jdbcTemplate.queryForObject(

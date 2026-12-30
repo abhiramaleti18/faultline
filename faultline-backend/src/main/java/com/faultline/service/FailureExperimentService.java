@@ -6,6 +6,7 @@ import com.faultline.dto.ExperimentResult;
 import com.faultline.entity.FailureExperiment;
 import com.faultline.enums.ExperimentType;
 import com.faultline.repository.ExperimentRepository;
+import com.faultline.exception.ResourceNotFoundException;
 
 import org.springframework.stereotype.Service;
 
@@ -150,7 +151,7 @@ public class FailureExperimentService {
 
         return experimentRepository.findById(id)
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
+                        new ResourceNotFoundException(
                                 "Experiment not found: " + id
                         )
                 );
