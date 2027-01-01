@@ -8,9 +8,10 @@ import com.faultline.repository.DatabaseRepository;
 import com.faultline.repository.MetricsRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 
 @Service
 public class MetricsCollectionService {
@@ -19,6 +20,8 @@ public class MetricsCollectionService {
     private final DatabaseRepository databaseRepository;
     private final MetricsRepository metricsRepository;
 
+    private static final Logger log =
+        LoggerFactory.getLogger(MetricsCollectionService.class);
     public MetricsCollectionService(
             MonitoringService monitoringService,
             DatabaseRepository databaseRepository,
@@ -30,21 +33,22 @@ public class MetricsCollectionService {
     }
 
     @Transactional
-    public void collectAndStore() {
+    public long collectAndStore() {
 
         DatabaseHealthResponse health =
                 monitoringService.getDatabaseHealth();
 
         MonitoredDatabase database =
-                databaseRepository.findByDatabaseName("faultline_db")
+                databaseRepository.findByDatabaseName(health.databaseName())
                         .orElseThrow(() ->
                                 new IllegalStateException(
-                                        "faultline_db is not registered"
+                                        health.databaseName() + " is not registered"
                                 )
                         );
 
         DatabaseMetric metric = new DatabaseMetric();
 
+        metric.setMetricScopeVersion(2);
         metric.setMonitoredDatabase(database);
         metric.setTotalConnections(health.totalConnections());
         metric.setActiveConnections(health.activeConnections());
@@ -72,13 +76,15 @@ public class MetricsCollectionService {
                 BigDecimal.valueOf(health.cacheHitRatio())
         );
 
-        metric.setRecordedAt(LocalDateTime.now());
+        metric.setRecordedAt(health.collectedAt());
 
         metricsRepository.save(metric);
-
-        System.out.println(
-                "Faultline: Monitoring snapshot stored at "
-                        + metric.getRecordedAt()
+        log.debug(
+                "Monitoring snapshot stored: database={}, usage={}%, recordedAt={}",
+                health.databaseName(),
+                health.connectionUsagePercent(),
+                metric.getRecordedAt()
         );
+        return database.getId();
     }
 }

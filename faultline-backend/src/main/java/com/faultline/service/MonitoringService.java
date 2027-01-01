@@ -14,11 +14,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+
 @Service
 public class MonitoringService {
 
     private final JdbcTemplate jdbcTemplate;
     private final MetricsRepository metricsRepository;
+    private static final int CURRENT_METRIC_SCOPE_VERSION = 2;
 
     public MonitoringService(
             JdbcTemplate jdbcTemplate,
@@ -41,7 +43,6 @@ public class MonitoringService {
                     ) AS idle_in_transaction_connections
                 FROM pg_stat_activity
                 WHERE backend_type = 'client backend'
-                  AND datname = current_database()
                 """;
 
         Map<String, Object> connectionData =
@@ -103,9 +104,13 @@ public class MonitoringService {
                 (blocksHit + blocksRead) == 0
                         ? 0.0
                         : blocksHit * 100.0 / (blocksHit + blocksRead);
+        String databaseName = jdbcTemplate.queryForObject(
+                "SELECT current_database()",
+                String.class
+        );
 
         return new DatabaseHealthResponse(
-                "faultline_db",
+                databaseName,
                 totalConnections,
                 activeConnections,
                 idleConnections,
@@ -121,13 +126,14 @@ public class MonitoringService {
     }
 
     public List<DatabaseMetricHistoryResponse> getMetricHistory(
-            Long databaseId
-    ) {
+                Long databaseId
+        ) {
 
         List<DatabaseMetric> metrics =
                 metricsRepository
-                        .findTop100ByMonitoredDatabase_IdOrderByRecordedAtDesc(
-                                databaseId
+                        .findTop100ByMonitoredDatabase_IdAndMetricScopeVersionOrderByRecordedAtDesc(
+                                databaseId,
+                                CURRENT_METRIC_SCOPE_VERSION
                         );
 
         Collections.reverse(metrics);
@@ -146,5 +152,5 @@ public class MonitoringService {
                         metric.getCpuUsage()
                 ))
                 .toList();
-    }
+        }
 }

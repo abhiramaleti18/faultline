@@ -1,9 +1,10 @@
-
 package com.faultline.controller;
 
 import com.faultline.dto.BenchmarkRequest;
 import com.faultline.dto.BenchmarkResult;
 import com.faultline.service.BenchmarkService;
+
+import jakarta.validation.Valid;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -15,12 +16,13 @@ public class BenchmarkController {
 
     public BenchmarkController(
             BenchmarkService benchmarkService) {
+
         this.benchmarkService = benchmarkService;
     }
 
     @PostMapping("/run")
     public BenchmarkResult runBenchmark(
-            @RequestBody BenchmarkRequest request)
+            @Valid @RequestBody BenchmarkRequest request)
             throws InterruptedException {
 
         return benchmarkService.runBenchmark(request);

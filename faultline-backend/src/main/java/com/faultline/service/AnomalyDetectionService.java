@@ -22,6 +22,7 @@ public class AnomalyDetectionService {
     private static final double STATISTICAL_WARNING_Z_SCORE = 3.0;
     private static final double STATISTICAL_CRITICAL_Z_SCORE = 5.0;
     private static final double STATISTICAL_RECOVERY_Z_SCORE = 2.0;
+    private static final double MIN_STANDARD_DEVIATION = 2.0;
 
     private static final BigDecimal WARNING_THRESHOLD =
             new BigDecimal("80");
@@ -64,6 +65,12 @@ public class AnomalyDetectionService {
 
         List<BigDecimal> historicalValues = metrics.stream()
                 .skip(1)
+                .filter(metric ->
+                        java.util.Objects.equals(
+                                metric.getMetricScopeVersion(),
+                                currentMetric.getMetricScopeVersion()
+                        )
+                )
                 .limit(20)
                 .map(DatabaseMetric::getConnectionUsagePercent)
                 .filter(value -> value != null)
@@ -89,12 +96,12 @@ public class AnomalyDetectionService {
     }
 
     private double calculateZScore(
-            double currentValue,
-            List<BigDecimal> historicalValues
-    ) {
+                double currentValue,
+                List<BigDecimal> historicalValues
+        ) {
 
         if (historicalValues.size() < 5) {
-            return Double.NaN;
+                return Double.NaN;
         }
 
         double mean = historicalValues.stream()
@@ -110,12 +117,13 @@ public class AnomalyDetectionService {
 
         double standardDeviation = Math.sqrt(variance);
 
-        if (standardDeviation < 0.000000001) {
-            return Double.NaN;
-        }
+        double effectiveDeviation = Math.max(
+                standardDeviation,
+                MIN_STANDARD_DEVIATION
+        );
 
-        return (currentValue - mean) / standardDeviation;
-    }
+        return (currentValue - mean) / effectiveDeviation;
+        }
 
     private void evaluateConnectionUsage(
             Long databaseId,

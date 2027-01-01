@@ -3,7 +3,7 @@ package com.faultline.service;
 
 import com.faultline.dto.BenchmarkRequest;
 import com.faultline.dto.BenchmarkResult;
-import com.faultline.repository.DatabaseRepository;
+
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -13,14 +13,18 @@ import java.util.List;
 @Service
 public class BenchmarkService {
 
+    private final WorkloadGate gate;
     private final WorkloadGenerator workloadGenerator;
-    private final DatabaseRepository databaseRepository;
+    private final DatabaseTargetValidator targetValidator;
 
     public BenchmarkService(
             WorkloadGenerator workloadGenerator,
-            DatabaseRepository databaseRepository) {
+            DatabaseTargetValidator targetValidator,
+            WorkloadGate gate) {
+
+        this.gate = gate;
         this.workloadGenerator = workloadGenerator;
-        this.databaseRepository = databaseRepository;
+        this.targetValidator = targetValidator;
     }
 
     public BenchmarkResult runBenchmark(BenchmarkRequest request)
@@ -41,12 +45,6 @@ public class BenchmarkService {
         int duration = request.measurementSeconds() == null
                 ? 15 : request.measurementSeconds();
 
-        if (!databaseRepository.existsById(request.databaseId())) {
-            throw new IllegalArgumentException(
-                    "Database not found"
-            );
-        }
-
         if (workers < 1 || workers > 10) {
             throw new IllegalArgumentException(
                     "Workers must be between 1 and 10"
@@ -65,59 +63,54 @@ public class BenchmarkService {
             );
         }
 
-        WorkloadGenerator.BenchmarkMeasurements measurements =
-                workloadGenerator.run(
-                        request.databaseId(),
-                        workers,
-                        warmup,
-                        duration
-                );
+        targetValidator.validateTarget(request.databaseId());
 
-        List<Long> latencies =
-                new ArrayList<>(measurements.latenciesNanos());
+        gate.acquire();
 
-        Collections.sort(latencies);
+        try {
+            TimedWorkload.Result measurements =
+                    workloadGenerator.run(
+                            request.databaseId(),
+                            workers,
+                            warmup,
+                            duration
+                    );
 
-        long totalRequests =
-                measurements.successfulRequests()
-                + measurements.failedRequests();
+            List<Long> latencies =
+                    new ArrayList<>(measurements.sample);
 
-        double averageLatency = latencies.isEmpty()
-                ? 0.0
-                : latencies.stream()
-                    .mapToLong(Long::longValue)
-                    .average()
-                    .orElse(0.0) / 1_000_000.0;
+            Collections.sort(latencies);
 
-        double p50 = percentile(latencies, 0.50);
-        double p95 = percentile(latencies, 0.95);
-        double p99 = percentile(latencies, 0.99);
+            return new BenchmarkResult(
+                    measurements.successes + measurements.failures,
+                    measurements.successes,
+                    measurements.failures,
+                    measurements.averageMs(),
+                    percentile(latencies, 0.50),
+                    percentile(latencies, 0.95),
+                    percentile(latencies, 0.99),
+                    measurements.throughput(),
+                    workers,
+                    warmup,
+                    duration
+            );
 
-        double throughput =
-                (double) measurements.successfulRequests() / duration;
-
-        return new BenchmarkResult(
-                totalRequests,
-                measurements.successfulRequests(),
-                measurements.failedRequests(),
-                averageLatency,
-                p50,
-                p95,
-                p99,
-                throughput,
-                workers,
-                warmup,
-                duration
-        );
+        } finally {
+            gate.release();
+        }
     }
 
-    private double percentile(List<Long> sortedLatencies, double p) {
+    private double percentile(
+            List<Long> sortedLatencies,
+            double p) {
 
         if (sortedLatencies.isEmpty()) {
             return 0.0;
         }
 
-        int rank = (int) Math.ceil(p * sortedLatencies.size());
+        int rank = (int) Math.ceil(
+                p * sortedLatencies.size()
+        );
 
         long latencyNanos = sortedLatencies.get(rank - 1);
 

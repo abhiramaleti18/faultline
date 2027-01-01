@@ -1,4 +1,3 @@
-
 package com.faultline.repository;
 
 import com.faultline.entity.DatabaseMetric;
@@ -12,5 +11,11 @@ public interface MetricsRepository
     List<DatabaseMetric>
     findTop100ByMonitoredDatabase_IdOrderByRecordedAtDesc(
             Long databaseId
+    );
+
+    List<DatabaseMetric>
+    findTop100ByMonitoredDatabase_IdAndMetricScopeVersionOrderByRecordedAtDesc(
+            Long databaseId,
+            Integer metricScopeVersion
     );
 }
