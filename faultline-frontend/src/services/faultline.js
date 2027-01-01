@@ -9,29 +9,73 @@ const routes = {
   benchmark: "/benchmarks/run",
 };
 
-async function request(path, options) {
-  const response = await fetch(`/api${path}`, options);
-  if (!response.ok) {
-    const body = await response.text();
-    let message = body;
-    try {
-      const parsed = JSON.parse(body);
-      message = parsed.message || parsed.detail || parsed.error || body;
-    } catch { /* non-JSON error body */ }
-    throw new Error(`HTTP ${response.status}${message ? ": " + message : ""}`);
+async function request(path, options = {}) {
+  const method = options.method ?? "GET";
+
+  const signal = method === "GET"
+    ? options.signal
+      ? AbortSignal.any([
+          options.signal,
+          AbortSignal.timeout(10000)
+        ])
+      : AbortSignal.timeout(10000)
+    : options.signal;
+
+  try {
+    const response = await fetch(`/api${path}`, {
+      ...options,
+      signal
+    });
+
+    if (!response.ok) {
+      const body = await response.text();
+      let message = body;
+
+      try {
+        const parsed = JSON.parse(body);
+        message =
+          parsed.message ||
+          parsed.detail ||
+          parsed.error ||
+          body;
+      } catch {
+        // Non-JSON error response
+      }
+
+      throw new Error(
+        `HTTP ${response.status}${message ? ": " + message : ""}`
+      );
+    }
+
+    if (response.status === 204) return null;
+
+    return await response.json();
+
+  } catch (err) {
+    if (err.name === "TimeoutError") {
+      throw new Error("Request timed out after 10 seconds.");
+    }
+
+    throw err;
   }
-  if (response.status === 204) return null;
-  return response.json();
 }
 const post = (path, payload) => request(path, {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(payload),
 });
-export const getDatabases = () => request(routes.databases);
-export const getActiveAlerts = () => request(routes.activeAlerts);
-export const getDatabaseAlerts = id => request(routes.databaseAlerts(id));
-export const getExperiments = () => request(routes.experiments);
-export const getExperiment = id => request(routes.experiment(id));
+export const getDatabases = (signal) =>
+  request(routes.databases, { signal });
+export const getActiveAlerts = (signal) =>
+  request(routes.activeAlerts, { signal });
+export const getDatabaseAlerts = (id, signal) =>
+  request(routes.databaseAlerts(id), { signal });
+export const getExperiments = (signal) =>
+  request(routes.experiments, { signal });
+export const getExperiment = (id, signal) =>
+  request(routes.experiment(id), { signal });
 export const runExperiment = payload => post(routes.runExperiment, payload);
 export const runBenchmark = payload => post(routes.benchmark, payload);
+export const getHealth = (signal) => request("/monitoring/health", { signal });
+export const getMetricHistory = (databaseId, signal) => request(`/monitoring/history/${databaseId}`, { signal });
+export const getTopQueries = (limit = 10, signal) => request(`/queries/top?limit=${limit}`, { signal });

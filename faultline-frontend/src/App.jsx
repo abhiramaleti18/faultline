@@ -35,6 +35,9 @@ import {
 } from "recharts";
 
 import { getMetricHistory } from "./services/metrics";
+import { useMonitoredDatabase } from "./hooks/useMonitoredDatabase";
+import { usePolling } from "./hooks/usePolling";
+import { getHealth } from "./services/faultline";
 
 const navigation = [
   { name: "Overview", icon: Gauge },
@@ -49,95 +52,73 @@ function App() {
   const [darkMode, setDarkMode] = useState(true);
   const [activePage, setActivePage] = useState("Overview");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const {
+    data: health,
+    loading,
+    refreshing: healthRefreshing,
+    error,
+    lastUpdated,
+    refresh: fetchHealth
+  } = usePolling(getHealth, 10000);
 
-  const [health, setHealth] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [lastUpdated, setLastUpdated] = useState(null);
+  const {
+    databaseId,
+    error: databaseError
+  } = useMonitoredDatabase(health?.databaseName);
 
-  const [history, setHistory] = useState([]);
-  const [historyLoading, setHistoryLoading] = useState(true);
-  const [historyError, setHistoryError] = useState(null);
+  const historyFetcher = useCallback(
+    (signal) => getMetricHistory(databaseId, signal),
+    [databaseId]
+  );
 
-  const [topQueries, setTopQueries] = useState([]);
-  const [queriesLoading, setQueriesLoading] = useState(true);
-  const [queriesError, setQueriesError] = useState(null);
+  const {
+    data: historyData,
+    loading: historyInitialLoading,
+    error: historyRequestError,
+    refresh: fetchHistory
+  } = usePolling(
+    historyFetcher,
+    30000,
+    databaseId !== null && activePage === "Overview"
+  );
 
-  const fetchTopQueries = useCallback(async () => {
-    try {
-      setQueriesLoading(true);
-      setQueriesError(null);
+  const history = historyData ?? [];
 
-      const data = await getTopQueries(10);
-      setTopQueries(data);
-    } catch (err) {
-      setQueriesError(err.message);
-    } finally {
-      setQueriesLoading(false);
-    }
-  }, []);
+  const historyError = databaseError ?? historyRequestError;
 
-  const fetchHealth = useCallback(async () => {
-    try {
-      const response = await fetch("/api/monitoring/health");
+  const historyLoading =
+    !historyError &&
+    (databaseId === null || historyInitialLoading);
 
-      if (!response.ok) {
-        throw new Error(`Server returned ${response.status}`);
-      }
+  const queriesFetcher = useCallback(
+    (signal) => getTopQueries(10, signal),
+    []
+  );
 
-      const data = await response.json();
+  const {
+    data: queryData,
+    loading: queriesLoading,
+    refreshing: queriesRefreshing,
+    error: queriesError,
+    refresh: fetchTopQueries
+  } = usePolling(
+    queriesFetcher,
+    30000,
+    activePage === "Performance"
+  );
 
-      setHealth(data);
-      setError(null);
-      setLastUpdated(new Date());
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Fetch historical database metrics
-  const fetchHistory = useCallback(async () => {
-    try {
-      const data = await getMetricHistory(3);
-
-      setHistory(data);
-      setHistoryError(null);
-    } catch (err) {
-      setHistoryError(err.message);
-    } finally {
-      setHistoryLoading(false);
-    }
-  }, []);
-
-  // Start automatic monitoring refresh
-  useEffect(() => {
-    fetchHealth();
-
-    const interval = setInterval(fetchHealth, 10000);
-
-    return () => clearInterval(interval);
-  }, [fetchHealth]);
-
-  // Start historical metrics refresh
-  useEffect(() => {
-    fetchHistory();
-
-    const interval = setInterval(fetchHistory, 30000);
-
-    return () => clearInterval(interval);
-  }, [fetchHistory]);
+  const topQueries = queryData ?? [];
 
   useEffect(() => {
-    fetchTopQueries();
+    if (databaseId !== null) {
+      console.log("Resolved database ID:", databaseId);
+    }
 
-    const interval = setInterval(fetchTopQueries, 30000);
+    if (databaseError) {
+      console.error(databaseError);
+    }
+  }, [databaseId, databaseError]);
 
-    return () => clearInterval(interval);
-  }, [fetchTopQueries]);
-
-  // Dashboard metric cards
   const metrics = health
     ? [
         {
@@ -347,15 +328,24 @@ function App() {
           </section>
 
           {/* Metric cards */}
-          <BenchmarkPanel />
+          <BenchmarkPanel
+            key={databaseId}
+            databaseId={databaseId}
+            databaseName={health?.databaseName}
+          />
           <section className="section-heading">
             <div>
               <h2>Performance overview</h2>
               <p>Live database metrics · Refreshes every 10 seconds</p>
             </div>
 
-            <button className="period-button" onClick={fetchHealth}>
-              Refresh now <Activity size={15} />
+            <button
+              className="period-button"
+              onClick={fetchHealth}
+              disabled={healthRefreshing}
+            >
+              {healthRefreshing ? "Refreshing..." : "Refresh now"}
+              <Activity size={15} />
             </button>
           </section>
 
@@ -394,7 +384,7 @@ function App() {
           <section className="section-heading">
             <div>
               <h2>Historical performance</h2>
-              <p>Database metrics collected over time</p>
+              <p>Latest 100 snapshots · Current monitoring methodology (V2)</p>
             </div>
           </section>
 
@@ -405,7 +395,7 @@ function App() {
               <div className="card-heading">
                 <div>
                   <h3>Database activity</h3>
-                  <p>Historical connection activity</p>
+                  <p>PostgreSQL instance-wide connection activity</p>
                 </div>
 
                 <Activity size={19} />
@@ -689,9 +679,9 @@ function App() {
             <button
               className="period-button"
               onClick={fetchTopQueries}
-              disabled={queriesLoading}
+              disabled={queriesRefreshing}
             >
-              {queriesLoading ? "Refreshing..." : "Refresh queries"}
+              {queriesRefreshing ? "Refreshing..." : "Refresh queries"}
               <Activity size={15} />
             </button>
           </section>
@@ -729,7 +719,7 @@ function App() {
                         <th>Mean (ms)</th>
                         <th>Rows</th>
                         <th>Buffer Hits</th>
-                        <th>Disk Reads</th>
+                        <th>Blocks Read</th>
                       </tr>
                     </thead>
 
@@ -767,8 +757,20 @@ function App() {
             </>
           )}
           {activePage === "Databases" && <DatabasesPage />}
-          {activePage === "Alerts" && <AlertsPage />}
-          {activePage === "Experiments" && <ExperimentsPage />}
+          {activePage === "Alerts" && (
+            <AlertsPage
+              key={databaseId}
+              monitoredDatabaseId={databaseId}
+            />
+          )}
+
+          {activePage === "Experiments" && (
+            <ExperimentsPage
+              key={databaseId}
+              databaseId={databaseId}
+              databaseName={health?.databaseName}
+            />
+          )}
           {activePage === "Recovery" && <RecoveryPage />}
           {/* Footer */}
           <footer>

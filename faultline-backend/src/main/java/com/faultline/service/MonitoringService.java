@@ -14,11 +14,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+
 @Service
 public class MonitoringService {
 
     private final JdbcTemplate jdbcTemplate;
     private final MetricsRepository metricsRepository;
+    private static final int CURRENT_METRIC_SCOPE_VERSION = 2;
 
     public MonitoringService(
             JdbcTemplate jdbcTemplate,
@@ -124,13 +126,14 @@ public class MonitoringService {
     }
 
     public List<DatabaseMetricHistoryResponse> getMetricHistory(
-            Long databaseId
-    ) {
+                Long databaseId
+        ) {
 
         List<DatabaseMetric> metrics =
                 metricsRepository
-                        .findTop100ByMonitoredDatabase_IdOrderByRecordedAtDesc(
-                                databaseId
+                        .findTop100ByMonitoredDatabase_IdAndMetricScopeVersionOrderByRecordedAtDesc(
+                                databaseId,
+                                CURRENT_METRIC_SCOPE_VERSION
                         );
 
         Collections.reverse(metrics);
@@ -149,5 +152,5 @@ public class MonitoringService {
                         metric.getCpuUsage()
                 ))
                 .toList();
-    }
+        }
 }

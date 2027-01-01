@@ -2,36 +2,38 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { getDatabases, getActiveAlerts, getDatabaseAlerts,
   getExperiments, getExperiment, runExperiment, runBenchmark } from "../services/faultline";
 import "./RemainingPages.css";
+import { usePolling } from "../hooks/usePolling";
 
-const TEST_DATABASE_ID = 3; // Current local faultline_db registration.
 const expTypes = ["TRANSACTION_ROLLBACK", "CONNECTION_PRESSURE", "QUERY_SLOWDOWN"];
 const fmt = (v, digits = 0) => v == null ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits });
 const date = v => v ? new Date(v).toLocaleString() : "—";
 const name = v => String(v ?? "Unknown").replaceAll("_", " ");
 
 function useList(loader, interval = 0) {
-  const [data, setData] = useState([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const revision = useRef(0);
-  const refresh = useCallback(async () => {
-    const ticket = ++revision.current;
-    setLoading(true);
-    setError("");
-    try {
-      const result = await loader();
-      if (!Array.isArray(result)) throw new Error("Expected a list from the API.");
-      if (ticket === revision.current) setData(result);
-    } catch (e) { if (ticket === revision.current) setError(e.message); }
-    finally { if (ticket === revision.current) setLoading(false); }
+  const fetcher = useCallback(async (signal) => {
+    const result = await loader(signal);
+
+    if (!Array.isArray(result)) {
+      throw new Error("Expected a list from the API.");
+    }
+
+    return result;
   }, [loader]);
-  useEffect(() => {
-    setData([]);
-    refresh();
-    const id = interval ? setInterval(refresh, interval) : null;
-    return () => { ++revision.current; if (id !== null) clearInterval(id); };
-  }, [refresh, interval]);
-  return { data, loading, error, refresh };
+
+  const {
+    data,
+    loading,
+    refreshing,
+    error,
+    refresh
+  } = usePolling(fetcher, interval);
+
+  return {
+    data: data ?? [],
+    loading: loading || refreshing,
+    error: error ?? "",
+    refresh
+  };
 }
 
 function Panel({ title, subtitle, action, children }) {
@@ -73,8 +75,21 @@ function Stat({ title, value }) {
 function NumberField({ label, value, onChange, min = 1, max }) {
   return <label className="fl-field">{label}<input type="number" required min={min} max={max} step="1" value={value} onChange={e => onChange(e.target.value)} /></label>;
 }
-function TestTarget() {
-  return <p className="fl-muted">Target: faultline_db (ID {TEST_DATABASE_ID}). Run only against your local test environment.</p>;
+function TestTarget({ databaseId, databaseName }) {
+  if (databaseId == null) {
+    return (
+      <p className="fl-muted">
+        Waiting for database registration...
+      </p>
+    );
+  }
+
+  return (
+    <p className="fl-muted">
+      Target: {databaseName} (ID {databaseId}).
+      Run only against your local test environment.
+    </p>
+  );
 }
 
 export function DatabasesPage() {
@@ -90,24 +105,86 @@ export function DatabasesPage() {
   </Panel>;
 }
 
-export function AlertsPage() {
+export function AlertsPage({ monitoredDatabaseId }) {
   const databases = useList(getDatabases);
+
   const [view, setView] = useState("active");
-  const [databaseId, setDatabaseId] = useState(String(TEST_DATABASE_ID));
-  return <Panel title="Database alerts" subtitle="Threshold and statistical anomaly alerts.">
-    <div className="fl-form-row">
-      <label className="fl-field">View<select value={view} onChange={e => setView(e.target.value)}><option value="active">Active alerts</option><option value="history">Database alert history</option></select></label>
-      {view === "history" && <label className="fl-field">Database<select value={databaseId} onChange={e => setDatabaseId(e.target.value)}>
-        {!databases.data.some(d => String(d.id) === databaseId) && <option value={databaseId}>Database {databaseId}</option>}
-        {databases.data.map(d => <option key={d.id} value={d.id}>{d.databaseName}</option>)}
-      </select></label>}
-    </div>
-    <AlertRecords key={`${view}-${databaseId}`} view={view} databaseId={databaseId} />
-  </Panel>;
+  const [selectedId, setSelectedId] = useState("");
+
+  const databaseId =
+    selectedId || String(monitoredDatabaseId ?? "");
+
+  return (
+    <Panel
+      title="Database alerts"
+      subtitle="Threshold and statistical anomaly alerts."
+    >
+      <div className="fl-form-row">
+        <label className="fl-field">
+          View
+          <select
+            value={view}
+            onChange={e => setView(e.target.value)}
+          >
+            <option value="active">
+              Active alerts
+            </option>
+            <option value="history">
+              Database alert history
+            </option>
+          </select>
+        </label>
+
+        {view === "history" && (
+          <label className="fl-field">
+            Database
+            <select
+              value={databaseId}
+              onChange={e => setSelectedId(e.target.value)}
+            >
+              <option value="" disabled>
+                Select a database
+              </option>
+
+              {databases.data.map(d => (
+                <option key={d.id} value={d.id}>
+                  {d.databaseName}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+
+      {databases.error && view === "history" && (
+        <p className="fl-error">
+          {databases.error}
+        </p>
+      )}
+
+      {view === "active" || databaseId ? (
+        <AlertRecords
+          key={`${view}-${databaseId}`}
+          view={view}
+          databaseId={databaseId}
+        />
+      ) : (
+        <p className="fl-muted">
+          Select a database to view its alert history.
+        </p>
+      )}
+    </Panel>
+  );
 }
 
 function AlertRecords({ view, databaseId }) {
-  const loader = useCallback(() => view === "active" ? getActiveAlerts() : getDatabaseAlerts(databaseId), [view, databaseId]);
+  const loader = useCallback(
+    (signal) =>
+      view === "active"
+        ? getActiveAlerts(signal)
+        : getDatabaseAlerts(databaseId, signal),
+    [view, databaseId]
+  );
   const state = useList(loader, 30000);
   return <>
     <Refresh state={state} />
@@ -126,8 +203,7 @@ function AlertRecords({ view, databaseId }) {
     ]} />
   </>;
 }
-
-export function BenchmarkPanel() {
+export function BenchmarkPanel({ databaseId, databaseName }) {
   const [workers, setWorkers] = useState("3");
   const [warmup, setWarmup] = useState("2");
   const [measurement, setMeasurement] = useState("5");
@@ -136,20 +212,53 @@ export function BenchmarkPanel() {
   const [error, setError] = useState("");
   async function submit(e) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || databaseId == null) return;
     setBusy(true); setResult(null); setError("");
     try {
-      setResult(await runBenchmark({ databaseId: TEST_DATABASE_ID, concurrentWorkers: Number(workers), warmupSeconds: Number(warmup), measurementSeconds: Number(measurement) }));
+      setResult(await runBenchmark({
+      databaseId,
+      concurrentWorkers: Number(workers),
+      warmupSeconds: Number(warmup),
+      measurementSeconds: Number(measurement)
+    }));
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
   return <Panel title="Workload benchmark" subtitle="Measure throughput and latency under concurrent load.">
-    <TestTarget />
+    <TestTarget
+      databaseId={databaseId}
+      databaseName={databaseName}
+    />
     <form onSubmit={submit} className="fl-form-row">
-      <NumberField label="Concurrent workers" value={workers} onChange={setWorkers} max={10} />
-      <NumberField label="Warm-up (seconds)" value={warmup} onChange={setWarmup} min={1} max={10} />
-      <NumberField label="Measurement (seconds)" value={measurement} onChange={setMeasurement} max={30} />
-      <button className="fl-primary" disabled={busy}>{busy ? "Benchmark running…" : "Run benchmark"}</button>
+      <NumberField
+        label="Concurrent workers"
+        value={workers}
+        onChange={setWorkers}
+        min={1}
+        max={10}
+      />
+
+      <NumberField
+        label="Warm-up (seconds)"
+        value={warmup}
+        onChange={setWarmup}
+        min={1}
+        max={30}
+      />
+
+      <NumberField
+        label="Measurement (seconds)"
+        value={measurement}
+        onChange={setMeasurement}
+        min={5}
+        max={60}
+      />
+      <button
+        className="fl-primary"
+        disabled={busy || databaseId == null}
+      >
+        {busy ? "Benchmark running…" : "Run benchmark"}
+      </button>
     </form>
     {busy && <p role="status" className="fl-muted">Waiting for benchmark results. Do not submit again.</p>}
     {error && <p className="fl-error" role="alert">{error}</p>}
@@ -166,7 +275,7 @@ export function BenchmarkPanel() {
   </Panel>;
 }
 
-export function ExperimentsPage() {
+export function ExperimentsPage({ databaseId, databaseName }) {
   const [type, setType] = useState(expTypes[0]);
   const [duration, setDuration] = useState("5");
   const [busy, setBusy] = useState(false);
@@ -188,23 +297,37 @@ export function ExperimentsPage() {
   }, [id, pending]);
   async function submit(e) {
     e.preventDefault();
-    if (busy || pending) return;
+    if (busy || pending || databaseId == null) return;
     setBusy(true); setResult(null); setError("");
     try {
-      setResult(await runExperiment({ databaseId: TEST_DATABASE_ID, experimentType: type, durationSeconds: Number(duration) }));
+      setResult(await runExperiment({
+      databaseId,
+      experimentType: type,
+      durationSeconds: Number(duration)
+    }));
       state.refresh();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
   return <>
     <Panel title="Failure experiments" subtitle="Execute controlled experiments on the local test database.">
-      <TestTarget />
+      <TestTarget
+        databaseId={databaseId}
+        databaseName={databaseName}
+      />
       <form onSubmit={submit} className="fl-form-row">
         <label className="fl-field">Experiment<select value={type} onChange={e => setType(e.target.value)}>
           {expTypes.map(t => <option key={t} value={t}>{name(t)}</option>)}
         </select></label>
         <NumberField label="Duration (seconds)" value={duration} onChange={setDuration} max={30} />
-        <button className="fl-primary" disabled={busy || pending}>{busy || pending ? "Experiment running…" : "Run experiment"}</button>
+        <button
+          className="fl-primary"
+          disabled={busy || pending || databaseId == null}
+        >
+          {busy || pending
+            ? "Experiment running…"
+            : "Run experiment"}
+        </button>
       </form>
       {error && <p className="fl-error" role="alert">{error}</p>}
       {result && <div className="fl-result" role="status">
