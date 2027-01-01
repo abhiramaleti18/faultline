@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5E0Dq4Mx4GVgf8dqEUBOV4odMaBKhXsft9IRiUe7iglDGi2VK3owDYGUuSmvhNR
+\restrict kWxKjTmCbqrKXNMYi3P8qgfZfkuvaUYd9OaKdUE9KJ3bOjYBYVBm03OWFq9NScM
 
 -- Dumped from database version 18.6
 -- Dumped by pg_dump version 18.6
@@ -258,6 +258,13 @@ CREATE INDEX idx_metrics_database_recorded_at ON public.database_metrics USING b
 
 
 --
+-- Name: idx_metrics_database_scope_recorded; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_metrics_database_scope_recorded ON public.database_metrics USING btree (database_id, metric_scope_version, recorded_at DESC);
+
+
+--
 -- Name: idx_one_active_alert; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -292,5 +299,5 @@ ALTER TABLE ONLY public.database_metrics
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5E0Dq4Mx4GVgf8dqEUBOV4odMaBKhXsft9IRiUe7iglDGi2VK3owDYGUuSmvhNR
+\unrestrict kWxKjTmCbqrKXNMYi3P8qgfZfkuvaUYd9OaKdUE9KJ3bOjYBYVBm03OWFq9NScM
 
